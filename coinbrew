@@ -51,7 +51,8 @@ function help {
     echo "             --prefix,-p </dir/to/install> where to install (default: $PWD/dist)"
     echo "             --skip-dependencies don't build dependencies, only main project"
     echo "             --no-third-party don't build third party projects"
-    echo "             --off-line build in offline mode (no network access)"
+    echo "             --off-line build in offline mode (no network access): projects that are"
+    echo "               here are used as they are, those that are not are skipped"
     echo "             --static build static executables on Linux and OS X" 
     echo "             --download-binary <'proj1 proj2'> list of binary packages to download"
     echo "             --platform <string> string specifying platform (required for binaries)"
@@ -690,6 +691,27 @@ function should_build {
 
 function should_fetch {
 
+    if ! wants_fetch; then
+        return 1
+    fi
+
+    # Off line, nothing can be cloned or updated. A project that is not here
+    # is skipped; the build skips it too. It may be one the build does not
+    # need, such as Data/Sample with --tests none.
+    if [ $offline = true ]; then
+        if [ ! -d $dir ] && [ "$main_proj" != "" ] && [ $dir = $main_proj_dir ]; then
+            die "Error: ${RED}$dir is not here, and --off-line was given${NOFORMAT}" 3
+        elif [ ! -d $dir ] && [ $fetch != true ]; then
+            print_action "Skipping $dir (not here, and --off-line was given)"
+        fi
+        return 1
+    fi
+
+    return 0
+}
+
+function wants_fetch {
+
     if [ -d $dir ] && ([ $skip_update = true ] || [ $fetch != true ]); then
         return 1
     fi
@@ -739,7 +761,8 @@ function get_version_git {
     current_rev=$(git rev-parse HEAD)
     if [[ "$(git show-ref --tags | grep -F $current_rev)" == *releases* ]]; then
 	git show-ref --tags | grep -F $current_rev | grep -F releases | cut -d '/' -f 4
-    elif [[ "$(git ls-remote --tags | grep -F $current_rev)" == *releases* ]]; then
+    elif [ $offline = false ] &&
+             [[ "$(git ls-remote --tags | grep -F $current_rev)" == *releases* ]]; then
 	git ls-remote --tags | grep -F $current_rev | grep -F releases | \
             cut -d '/' -f 4 | cut -d '^' -f 1
     elif [[ "$(git show-ref --heads | grep -F $current_rev)" == *stable* ]]; then
